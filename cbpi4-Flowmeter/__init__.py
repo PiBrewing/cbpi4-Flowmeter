@@ -2,19 +2,19 @@
 
 import asyncio
 import time
-import json
 import logging
 
 from cbpi.api import *
 from cbpi.api.config import ConfigType
 from cbpi.api.step import StepResult, CBPiStep
 from cbpi.api.timer import Timer
-from cbpi.api.dataclasses import NotificationType
 from cbpi.api import parameters, Property, action
 
 logger = logging.getLogger(__name__)
 
-# ================= GPIO (lgpio) =================
+# ==========================================================
+# GPIO via lgpio
+# ==========================================================
 
 try:
     import lgpio
@@ -25,22 +25,22 @@ except Exception as e:
     GPIO_CHIP = None
 
 
-# ================= CONFIG EXTENSION =================
+# ==========================================================
+# CONFIG EXTENSION
+# ==========================================================
 
 class Flowmeter_Config(CBPiExtension):
 
     def __init__(self, cbpi):
         self.cbpi = cbpi
-        asyncio.create_task(self.init_sensor())
+        asyncio.create_task(self.init_config())
 
-    async def init_sensor(self):
+    async def init_config(self):
         plugin = await self.cbpi.plugin.load_plugin_list("cbpi4-flowmeter")
         self.version = plugin[0].get("Version", "0.0.0")
         self.name = plugin[0].get("Name", "cbpi4-flowmeter")
 
-        unit = self.cbpi.config.get("flowunit", None)
-
-        if unit is None:
+        if self.cbpi.config.get("flowunit") is None:
             await self.cbpi.config.add(
                 "flowunit",
                 "L",
@@ -55,16 +55,10 @@ class Flowmeter_Config(CBPiExtension):
                 ]
             )
 
-        await self.cbpi.config.add(
-            self.name + "_update",
-            self.version,
-            type=ConfigType.STRING,
-            description="Flowmeter Plugin Version",
-            source="hidden"
-        )
 
-
-# ================= FLOW DATA =================
+# ==========================================================
+# FLOW DATA
+# ==========================================================
 
 class FlowMeterData:
     MS = 1000.0
@@ -72,23 +66,25 @@ class FlowMeterData:
 
     def __init__(self):
         self.last = int(time.time() * self.MS)
-        self.flow = 0.0
-        self.volume = 0.0
+        self.flow = 0.0        # L/s
+        self.volume = 0.0     # L
 
-    def update(self, now, hertz_prop):
-        delta = max(now - self.last, 1)
+    def update(self, now_ms, hertz):
+        delta = max(now_ms - self.last, 1)
         hz = self.MS / delta
-        flow_lps = hz / (self.SEC * hertz_prop)
+        flow_lps = hz / (self.SEC * hertz)
         self.volume += flow_lps * (delta / self.MS)
         self.flow = flow_lps
-        self.last = now
+        self.last = now_ms
 
     def reset(self):
         self.flow = 0.0
         self.volume = 0.0
 
 
-# ================= FLOW SENSOR =================
+# ==========================================================
+# FLOW SENSOR
+# ==========================================================
 
 @parameters([
     Property.Select(label="GPIO", options=list(range(28))),
@@ -108,28 +104,20 @@ class FlowSensor(CBPiSensor):
         self.value = 0.0
 
         if lgpio:
-            lgpio.gpio_claim_input(
-                GPIO_CHIP,
-                self.gpio,
-                lgpio.SET_PULL_UP
-            )
+            lgpio.gpio_claim_input(GPIO_CHIP, self.gpio, lgpio.SET_PULL_UP)
+            lgpio.gpio_claim_alert(GPIO_CHIP, self.gpio, lgpio.FALLING_EDGE)
+            lgpio.callback(GPIO_CHIP, self.gpio, lgpio.FALLING_EDGE, self._gpio_cb)
 
-            lgpio.gpio_claim_alert(
-                GPIO_CHIP,
-                self.gpio,
-                lgpio.FALLING_EDGE,
-                self._gpio_callback
-            )
-
-    def _gpio_callback(self, chip, gpio, level, tick):
+    def _gpio_cb(self, chip, gpio, level, tick):
+        # tick vem em nanossegundos
+        now_ms = int(tick / 1_000_000)
         asyncio.run_coroutine_threadsafe(
-            self._process_pulse(tick),
+            self._process_pulse(now_ms),
             self.loop
         )
 
-    async def _process_pulse(self, tick):
-        now = int(tick / 1000)  # lgpio tick é em nanossegundos
-        self.data.update(now, self.hertz)
+    async def _process_pulse(self, now_ms):
+        self.data.update(now_ms, self.hertz)
 
     def get_unit(self):
         unit = self.cbpi.config.get("flowunit", "L")
@@ -161,13 +149,18 @@ class FlowSensor(CBPiSensor):
 
     async def on_stop(self):
         if lgpio:
-            lgpio.gpio_free(GPIO_CHIP, self.gpio)
+            try:
+                lgpio.gpio_free(GPIO_CHIP, self.gpio)
+            except:
+                pass
 
     def get_state(self):
         return dict(value=self.value)
 
 
-# ================= VOLUME SENSOR =================
+# ==========================================================
+# VOLUME SENSOR
+# ==========================================================
 
 @parameters([
     Property.Select(label="GPIO", options=list(range(28))),
@@ -185,20 +178,11 @@ class VolumeSensor(CBPiSensor):
         self.value = 0.0
 
         if lgpio:
-            lgpio.gpio_claim_input(
-                GPIO_CHIP,
-                self.gpio,
-                lgpio.SET_PULL_UP
-            )
+            lgpio.gpio_claim_input(GPIO_CHIP, self.gpio, lgpio.SET_PULL_UP)
+            lgpio.gpio_claim_alert(GPIO_CHIP, self.gpio, lgpio.FALLING_EDGE)
+            lgpio.callback(GPIO_CHIP, self.gpio, lgpio.FALLING_EDGE, self._gpio_cb)
 
-            lgpio.gpio_claim_alert(
-                GPIO_CHIP,
-                self.gpio,
-                lgpio.FALLING_EDGE,
-                self._gpio_callback
-            )
-
-    def _gpio_callback(self, chip, gpio, level, tick):
+    def _gpio_cb(self, chip, gpio, level, tick):
         asyncio.run_coroutine_threadsafe(
             self._pulse(),
             self.loop
@@ -219,13 +203,18 @@ class VolumeSensor(CBPiSensor):
 
     async def on_stop(self):
         if lgpio:
-            lgpio.gpio_free(GPIO_CHIP, self.gpio)
+            try:
+                lgpio.gpio_free(GPIO_CHIP, self.gpio)
+            except:
+                pass
 
     def get_state(self):
         return dict(value=self.value)
 
 
-# ================= FLOW STEP =================
+# ==========================================================
+# FLOW STEP
+# ==========================================================
 
 @parameters([
     Property.Number(label="Volume"),
@@ -267,7 +256,9 @@ class FlowStep(CBPiStep):
             await self.actor_off(self.actor)
 
 
-# ================= REGISTER =================
+# ==========================================================
+# REGISTER
+# ==========================================================
 
 def setup(cbpi):
     cbpi.plugin.register("FlowSensor", FlowSensor)
