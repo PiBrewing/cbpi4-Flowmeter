@@ -41,8 +41,8 @@ class FlowMeterData:
 @parameters([
     Property.Select(label="GPIO", options=list(range(28))),
     Property.Select(label="Display", options=["Total volume", "Flow, unit/s"]),
-    Property.Number(label="Hertz", configurable=True, default=7.5),
-    Property.Number(label="Debounce (ms)", configurable=True, default=2)
+    Property.Number(label="Hertz", configurable=True),
+    Property.Number(label="Debounce (ms)", configurable=True)
 ])
 class FlowSensor(CBPiSensor):
 
@@ -100,8 +100,8 @@ class FlowSensor(CBPiSensor):
 # =========================================================
 @parameters([
     Property.Select(label="GPIO", options=list(range(28))),
-    Property.Number(label="impulsesPerVolumeUnit", configurable=True, default=450),
-    Property.Number(label="Debounce (ms)", configurable=True, default=2)
+    Property.Number(label="impulsesPerVolumeUnit", configurable=True),
+    Property.Number(label="Debounce (ms)", configurable=True)
 ])
 class VolumeSensor(CBPiSensor):
 
