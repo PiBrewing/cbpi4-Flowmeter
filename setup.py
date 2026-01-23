@@ -7,11 +7,11 @@ with open(path.join(this_directory, 'README.md'), encoding='utf-8') as f:
     long_description = f.read()
 
 setup(name='cbpi4-Flowmeter',
-      version='0.0.6',
-      description='CraftBeerPi4 Flowsensor / Step Plugin ',
-      author='Alexander Vollkopf',
-      author_email='avollkopf@web.de',
-      url='https://github.com/PiBrewing/cbpi4-Flowmeter',
+      version='0.0.7',
+      description='Sensor de fluxo e volume CBPI4 (YF-201)',
+      author='Edgar Louzano',
+      author_email='edgar.verdile@gmail.com',
+      url='https://github.com/louzano/cbpi4-Flowmeter',
       include_package_data=True,
       keywords='globalsettings',
       package_data={
@@ -19,9 +19,7 @@ setup(name='cbpi4-Flowmeter',
       '': ['*.txt', '*.rst', '*.yaml'],
       'cbpi4-Flowmeter': ['*','*.txt', '*.rst', '*.yaml']},
       packages=['cbpi4-Flowmeter'],
-      install_requires=[
-          'cbpi4>=4.1.10.rc2'
-      ],
+      install_requires=['cbpi4>=4.1.10.rc2'],
       long_description=long_description,
       long_description_content_type='text/markdown'
      )
