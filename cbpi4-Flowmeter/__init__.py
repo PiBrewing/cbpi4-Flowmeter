@@ -54,7 +54,7 @@ class FlowSensor(CBPiSensor):
     def __init__(self, cbpi, id, props):
         super().__init__(cbpi, id, props)
         self.value = 0.0
-        self.gpio = self.props.get("GPIO", 23)  # Default GPIO 23
+        self.gpio = int(self.props.get("GPIO", 23))  # Default GPIO 23
         self.sensorShow = self.props.get("Display", "Total volume")
         self.hertzProp = self.props.get("Hertz", 7.5)
         self.fms = {}
@@ -80,8 +80,6 @@ class FlowSensor(CBPiSensor):
             inputFlow *= 0.219969157
         elif unit == "qt":
             inputFlow *= 1.056688
-        if self.sensorShow == "Flow, unit/s":
-            return "{0:.2f}".format(inputFlow)
         return "{0:.2f}".format(inputFlow)
 
     async def run(self):
@@ -116,8 +114,9 @@ class VolumeSensor(CBPiSensor):
         self.value = 0.0
         self.impulses = 0
         self.liter = 0.0
-        self.gpio = self.props.get("GPIO", 23)
-        self.IperL = self.props.get("impulsesPerVolumeUnit", 450)
+        self.gpio = int(self.props.get("GPIO", 23))
+        # Corrige erro de divisão: força float
+        self.IperL = float(self.props.get("impulsesPerVolumeUnit", 450))
         self.LperI = 1.0 / self.IperL
 
         try:
