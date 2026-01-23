@@ -8,13 +8,11 @@ import lgpio
 from cbpi.api import *
 from cbpi.api import parameters, Property, action
 from cbpi.api.step import StepResult, CBPiStep
-from cbpi.api.timer import Timer
-from cbpi.api.dataclasses import NotificationType
 
 logger = logging.getLogger(__name__)
 
 # =========================================================
-# FLOW METER CORE
+# CORE
 # =========================================================
 class FlowMeterData:
     SECONDS_IN_A_MINUTE = 60
@@ -25,13 +23,13 @@ class FlowMeterData:
         self.flow = 0.0
         self.pour = 0.0
 
-    def update(self, currentTime, hertz):
-        delta = max(currentTime - self.lastClick, 1)
+    def update(self, now, hertz):
+        delta = max(now - self.lastClick, 1)
         if delta < 1000:
             freq = self.MS_IN_A_SECOND / delta
             self.flow = freq / (self.SECONDS_IN_A_MINUTE * hertz)
             self.pour += self.flow * (delta / self.MS_IN_A_SECOND)
-        self.lastClick = currentTime
+        self.lastClick = now
 
     def clear(self):
         self.flow = 0.0
@@ -41,7 +39,7 @@ class FlowMeterData:
 # FLOW SENSOR
 # =========================================================
 @parameters([
-    Property.Select(label="GPIO", options=list(range(28)), default=23),
+    Property.Select(label="GPIO", options=list(range(28))),
     Property.Select(label="Display", options=["Total volume", "Flow, unit/s"]),
     Property.Number(label="Hertz", configurable=True, default=7.5),
     Property.Number(label="Debounce (ms)", configurable=True, default=2)
@@ -51,12 +49,12 @@ class FlowSensor(CBPiSensor):
     def __init__(self, cbpi, id, props):
         super().__init__(cbpi, id, props)
 
-        self.value = 0.0
         self.gpio = int(self.props.get("GPIO", 23))
         self.display = self.props.get("Display", "Total volume")
         self.hertz = float(self.props.get("Hertz", 7.5))
         self.debounce_ms = float(self.props.get("Debounce (ms)", 2))
 
+        self.value = 0.0
         self.last_tick = 0
         self.data = FlowMeterData()
 
@@ -67,11 +65,10 @@ class FlowSensor(CBPiSensor):
             lgpio.callback(self.chip, self.gpio, lgpio.FALLING_EDGE, self._callback)
             logger.info(f"FlowSensor ativo no GPIO {self.gpio}")
         except Exception as e:
-            logger.error(f"FlowSensor GPIO {self.gpio}: {e}")
+            logger.error(f"FlowSensor erro GPIO {self.gpio}: {e}")
 
     def _callback(self, chip, gpio, level, tick):
-        # debounce por tempo (tick em ns)
-        if self.last_tick != 0:
+        if self.last_tick:
             delta_ms = (tick - self.last_tick) / 1_000_000
             if delta_ms < self.debounce_ms:
                 return
@@ -82,10 +79,10 @@ class FlowSensor(CBPiSensor):
 
     async def run(self):
         while self.running:
-            if self.display == "Flow, unit/s":
-                self.value = round(self.data.flow, 3)
-            else:
-                self.value = round(self.data.pour, 3)
+            self.value = round(
+                self.data.flow if self.display == "Flow, unit/s" else self.data.pour,
+                3
+            )
             self.push_update(self.value)
             await asyncio.sleep(0.5)
 
@@ -102,7 +99,7 @@ class FlowSensor(CBPiSensor):
 # VOLUME SENSOR
 # =========================================================
 @parameters([
-    Property.Select(label="GPIO", options=list(range(28)), default=23),
+    Property.Select(label="GPIO", options=list(range(28))),
     Property.Number(label="impulsesPerVolumeUnit", configurable=True, default=450),
     Property.Number(label="Debounce (ms)", configurable=True, default=2)
 ])
@@ -111,13 +108,13 @@ class VolumeSensor(CBPiSensor):
     def __init__(self, cbpi, id, props):
         super().__init__(cbpi, id, props)
 
-        self.value = 0.0
-        self.impulses = 0
         self.gpio = int(self.props.get("GPIO", 23))
         self.IperU = float(self.props.get("impulsesPerVolumeUnit", 450))
         self.UnitPerI = 1.0 / self.IperU
         self.debounce_ms = float(self.props.get("Debounce (ms)", 2))
 
+        self.value = 0.0
+        self.impulses = 0
         self.last_tick = 0
 
         try:
@@ -127,10 +124,10 @@ class VolumeSensor(CBPiSensor):
             lgpio.callback(self.chip, self.gpio, lgpio.FALLING_EDGE, self._callback)
             logger.info(f"VolumeSensor ativo no GPIO {self.gpio}")
         except Exception as e:
-            logger.error(f"VolumeSensor GPIO {self.gpio}: {e}")
+            logger.error(f"VolumeSensor erro GPIO {self.gpio}: {e}")
 
     def _callback(self, chip, gpio, level, tick):
-        if self.last_tick != 0:
+        if self.last_tick:
             delta_ms = (tick - self.last_tick) / 1_000_000
             if delta_ms < self.debounce_ms:
                 return
@@ -179,8 +176,7 @@ class FlowStep(CBPiStep):
 
     async def run(self):
         while self.running:
-            value = self.get_sensor_value(self.sensor_id)["value"]
-            if value >= self.target:
+            if self.get_sensor_value(self.sensor_id)["value"] >= self.target:
                 break
             await asyncio.sleep(0.2)
         return StepResult.DONE
@@ -190,7 +186,7 @@ class FlowStep(CBPiStep):
             await self.actor_off(self.actor)
 
 # =========================================================
-# PLUGIN REGISTRATION
+# REGISTRO
 # =========================================================
 def setup(cbpi):
     cbpi.plugin.register("FlowSensor", FlowSensor)
