@@ -64,13 +64,11 @@ class FlowSensor(CBPiSensor):
             lgpio.gpio_claim_input(self.chip, self.gpio, lgpio.SET_PULL_UP)
             lgpio.gpio_claim_alert(self.chip, self.gpio, lgpio.FALLING_EDGE)
 
-            # ⚠️ guardar referência do callback
             self.cb = lgpio.callback(
                 self.chip, self.gpio, lgpio.FALLING_EDGE, self._callback
             )
 
             logger.info(f"FlowSensor ativo no GPIO {self.gpio}")
-
         except Exception as e:
             logger.error(f"Erro FlowSensor GPIO {self.gpio}: {e}")
 
@@ -129,13 +127,11 @@ class VolumeSensor(CBPiSensor):
             lgpio.gpio_claim_input(self.chip, self.gpio, lgpio.SET_PULL_UP)
             lgpio.gpio_claim_alert(self.chip, self.gpio, lgpio.FALLING_EDGE)
 
-            # ⚠️ guardar referência do callback
             self.cb = lgpio.callback(
                 self.chip, self.gpio, lgpio.FALLING_EDGE, self._callback
             )
 
             logger.info(f"VolumeSensor ativo no GPIO {self.gpio}")
-
         except Exception as e:
             logger.error(f"Erro VolumeSensor GPIO {self.gpio}: {e}")
 
@@ -165,13 +161,14 @@ class VolumeSensor(CBPiSensor):
 
 
 # =========================================================
-# STEP
+# FLOW STEP (COM OPÇÃO DE AVANÇAR OU NÃO)
 # =========================================================
 @parameters([
     Property.Number(label="Volume", configurable=True),
     Property.Actor(label="Actor"),
     Property.Sensor(label="Sensor"),
-    Property.Select(label="Reset", options=["Yes", "No"])
+    Property.Select(label="Reset Sensor", options=["Yes", "No"]),
+    Property.Select(label="Advance to next step", options=["Yes", "No"])
 ])
 class FlowStep(CBPiStep):
 
@@ -180,19 +177,34 @@ class FlowStep(CBPiStep):
         self.sensor_id = self.props.get("Sensor")
         self.sensor = self.get_sensor(self.sensor_id)
         self.actor = self.props.get("Actor")
-        self.reset = self.props.get("Reset", "Yes")
+        self.reset_sensor = self.props.get("Reset Sensor", "Yes")
+        self.advance = self.props.get("Advance to next step", "Yes")
 
-        if self.reset == "Yes":
+        if self.reset_sensor == "Yes":
             await self.sensor.instance.Reset()
 
         if self.actor:
             await self.actor_on(self.actor)
 
+        self.finished = False
+
     async def run(self):
         while self.running:
-            if self.get_sensor_value(self.sensor_id)["value"] >= self.target:
-                break
+            current = self.get_sensor_value(self.sensor_id)["value"]
+
+            if current >= self.target and not self.finished:
+                self.finished = True
+
+                if self.actor:
+                    await self.actor_off(self.actor)
+
+                if self.advance == "Yes":
+                    await self.next()
+
+                return StepResult.DONE
+
             await asyncio.sleep(0.2)
+
         return StepResult.DONE
 
     async def on_stop(self):
